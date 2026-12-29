@@ -1,0 +1,96 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Universal HD Video Downloader</title>
+    <meta name="description" content="YouTube, Facebook, TikTok সহ যেকোনো HD ভিডিও সহজেই ডাউনলোড করুন।">
+    <meta property="og:site_name" content="Universal HD Video Downloader">
+    <meta property="og:title" content="Universal HD Video Downloader">
+    <!-- Tailwind CSS CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-950 text-white min-h-screen flex items-center justify-center p-4">
+
+    <div class="max-w-xl w-full bg-gray-900 border border-gray-800 rounded-2xl p-6 sm:p-8 shadow-2xl">
+        <div class="text-center mb-8">
+            <h1 class="text-3xl font-extrabold text-transparent bg-clip-text bg-gradient-to-r from-red-500 to-indigo-500">
+                HD Video Downloader
+            </h1>
+            <p class="text-gray-400 text-sm mt-2">
+                YouTube, Facebook, TikTok সহ যেকোনো ভিডিও লিংক দিন
+            </p>
+        </div>
+
+        <!-- Input Box -->
+        <div class="space-y-4">
+            <div class="relative">
+                <input 
+                    type="url" 
+                    id="videoUrl" 
+                    placeholder="ভিডিওর লিংক এখানে পেস্ট করুন..."
+                    class="w-full px-4 py-3 bg-gray-800 border border-gray-700 rounded-xl focus:outline-none focus:border-red-500 text-white placeholder-gray-500 transition duration-200"
+                >
+            </div>
+
+            <button 
+                onclick="downloadVideo()" 
+                id="downloadBtn"
+                class="w-full bg-gradient-to-r from-red-600 to-indigo-600 hover:from-red-700 hover:to-indigo-700 text-white font-semibold py-3 rounded-xl transition duration-200 flex justify-center items-center gap-2 cursor-pointer"
+            >
+                <span>ডাউনলোড শুরু করুন</span>
+            </button>
+        </div>
+
+        <!-- Status / Loading Indicator -->
+        <div id="statusMessage" class="hidden mt-6 text-center text-sm"></div>
+    </div>
+
+    <script>
+        async function downloadVideo() {
+            const urlInput = document.getElementById('videoUrl');
+            const statusDiv = document.getElementById('statusMessage');
+            const btn = document.getElementById('downloadBtn');
+            const url = urlInput.value.trim();
+
+            if (!url) {
+                alert('দয়া করে একটি সঠিক ভিডিও লিংক দিন!');
+                return;
+            }
+
+            // UI State: Loading
+            btn.disabled = true;
+            btn.classList.add('opacity-50', 'cursor-not-allowed');
+            statusDiv.classList.remove('hidden');
+            statusDiv.innerHTML = `<span class="text-yellow-400">ভিডিও প্রসেস এবং সেরা কোয়ালিটিতে প্রস্তুত হচ্ছে, অপেক্ষা করুন...</span>`;
+
+            try {
+                // ব্যাকএন্ড API-তে কল পাঠানো (অনলাইন ও লোকাল দুটোতেই কাজ করবে)
+                const response = await fetch(`/download?url=${encodeURIComponent(url)}`);
+
+                if (!response.ok) {
+                    throw new Error('ভিডিও ডাউনলোড করতে সমস্যা হয়েছে। লিংকটি সঠিক কিনা চেক করুন।');
+                }
+
+                // ফাইল সেভ করা
+                const blob = await response.blob();
+                const downloadUrl = window.URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                a.href = downloadUrl;
+                a.download = "video.mp4";
+                document.body.appendChild(a);
+                a.click();
+                a.remove();
+                window.URL.revokeObjectURL(downloadUrl);
+
+                statusDiv.innerHTML = `<span class="text-green-400">ডাউনলোড সফল হয়েছে!</span>`;
+            } catch (error) {
+                statusDiv.innerHTML = `<span class="text-red-400">${error.message}</span>`;
+            } finally {
+                btn.disabled = false;
+                btn.classList.remove('opacity-50', 'cursor-not-allowed');
+            }
+        }
+    </script>
+</body>
+</html>
