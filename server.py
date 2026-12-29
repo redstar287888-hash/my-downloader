@@ -21,7 +21,6 @@ def build_logo_png():
     for y in range(size):
         row = bytearray([0])
         for x in range(size):
-            # Rounded square background (red-to-indigo gradient)
             dx = abs(x - 95.5) - 50.0
             dy = abs(y - 95.5) - 50.0
             dist_box = (max(dx, 0.0)**2 + max(dy, 0.0)**2)**0.5 + min(max(dx, dy), 0.0) - 38.0
@@ -36,19 +35,16 @@ def build_logo_png():
             g = 68.0 * (1.0 - t) + 102.0 * t
             b = 68.0 * (1.0 - t) + 241.0 * t
 
-            # White download arrow shaft
             sx = abs(x - 95.5) - 6.5
             sy = abs(y - 70.0) - 25.0
             dist_shaft = (max(sx, 0.0)**2 + max(sy, 0.0)**2)**0.5 + min(max(sx, sy), 0.0) - 5.0
 
-            # White downward triangle head
             if 89.0 <= y <= 131.0:
                 hw = 37.5 * (130.0 - y) / 40.0
                 dist_arrow = max(90.0 - y, (abs(x - 95.5) - hw) * 0.73)
             else:
                 dist_arrow = 10.0
 
-            # White bottom tray bar
             bx = abs(x - 95.5) - 37.5
             by = abs(y - 145.0) - 1.0
             dist_bar = (max(bx, 0.0)**2 + max(by, 0.0)**2)**0.5 + min(max(bx, by), 0.0) - 6.0
@@ -85,6 +81,13 @@ def home():
 @app.route('/favicon.ico')
 def logo():
     return Response(LOGO_PNG, mimetype='image/png')
+
+@app.route('/<filename>')
+def google_verify(filename):
+    safe_name = os.path.basename(filename)
+    if safe_name.startswith('google') and safe_name.endswith('.html') and os.path.isfile(safe_name):
+        return send_file(safe_name)
+    return jsonify({"error": "Not found"}), 404
 
 @app.route('/download', methods=['GET'])
 def download():
