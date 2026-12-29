@@ -1,10 +1,13 @@
 import os
+import re
 import time
 import uuid
 import glob
 import zlib
 import struct
 import shutil
+import subprocess
+import requests
 from flask import Flask, request, send_file, jsonify, Response
 from flask_cors import CORS
 import yt_dlp
@@ -73,6 +76,97 @@ def build_logo_png():
 
 LOGO_PNG = build_logo_png()
 
+def extract_youtube_id(url):
+    patterns = [
+        r'[?&]v=([0-9A-Za-z_-]{11})',
+        r'youtu\.be/([0-9A-Za-z_-]{11})',
+        r'youtube\.com/shorts/([0-9A-Za-z_-]{11})',
+        r'youtube\.com/live/([0-9A-Za-z_-]{11})',
+        r'youtube\.com/embed/([0-9A-Za-z_-]{11})',
+    ]
+    for pattern in patterns:
+        m = re.search(pattern, url)
+        if m:
+            return m.group(1)
+    return None
+
+def download_file(url, dest_path):
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36"
+    }
+    with requests.get(url, headers=headers, stream=True, timeout=60) as r:
+        r.raise_for_status()
+        with open(dest_path, 'wb') as f:
+            for chunk in r.iter_content(chunk_size=1024 * 256):
+                if chunk:
+                    f.write(chunk)
+
+def download_youtube_via_rapidapi(video_id, job_folder, api_key):
+    api_url = "https://youtube-media-downloader.p.rapidapi.com/v2/video/details"
+    headers = {
+        "x-rapidapi-key": api_key,
+        "x-rapidapi-host": "youtube-media-downloader.p.rapidapi.com",
+    }
+    params = {
+        "videoId": video_id,
+        "urlAccess": "normal",
+        "videos": "auto",
+        "audios": "auto",
+    }
+    resp = requests.get(api_url, headers=headers, params=params, timeout=30)
+    resp.raise_for_status()
+    data = resp.json()
+
+    if data.get("errorId") != "Success":
+        raise Exception(data.get("reason") or "RapidAPI error")
+
+    videos = data.get("videos", {}).get("items", [])
+    audios = data.get("audios", {}).get("items", [])
+
+    mp4_avc = [v for v in videos if v.get("extension") == "mp4" and "avc1" in v.get("mimeType", "")]
+    chosen_video = None
+    for q in ("720p", "1080p", "480p", "360p"):
+        chosen_video = next((v for v in mp4_avc if v.get("quality") == q), None)
+        if chosen_video:
+            break
+    if not chosen_video:
+        chosen_video = mp4_avc[0] if mp4_avc else next((v for v in videos if v.get("extension") == "mp4"), None)
+    if not chosen_video and videos:
+        chosen_video = videos[0]
+    if not chosen_video:
+        raise Exception("No video stream found")
+
+    output_path = os.path.join(job_folder, "video.mp4")
+
+    if chosen_video.get("hasAudio"):
+        download_file(chosen_video["url"], output_path)
+        return output_path
+
+    m4a_list = [a for a in audios if a.get("extension") == "m4a"]
+    orig_m4a = [a for a in m4a_list if "acont%3Doriginal" in a.get("url", "") and not a.get("isDrc")]
+    chosen_audio = orig_m4a[0] if orig_m4a else (m4a_list[0] if m4a_list else (audios[0] if audios else None))
+
+    video_tmp = os.path.join(job_folder, "v_only." + chosen_video.get("extension", "mp4"))
+    download_file(chosen_video["url"], video_tmp)
+
+    if chosen_audio:
+        audio_tmp = os.path.join(job_folder, "a_only." + chosen_audio.get("extension", "m4a"))
+        download_file(chosen_audio["url"], audio_tmp)
+        codec_args = (
+            ["-c:v", "copy", "-c:a", "copy"]
+            if video_tmp.endswith(".mp4") and audio_tmp.endswith(".m4a")
+            else ["-c:v", "libx264", "-c:a", "aac"]
+        )
+        subprocess.run(
+            ["ffmpeg", "-y", "-i", video_tmp, "-i", audio_tmp, *codec_args, output_path],
+            check=True,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+        return output_path
+
+    return video_tmp
+
 @app.route('/')
 def home():
     return send_file('index.html')
@@ -128,15 +222,24 @@ def download():
     job_folder = os.path.join(DOWNLOAD_FOLDER, str(uuid.uuid4()))
     os.makedirs(job_folder, exist_ok=True)
 
-    ydl_opts = {
-        'format': 'bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best',
-        'outtmpl': os.path.join(job_folder, 'video.%(ext)s'),
-        'merge_output_format': 'mp4',
-        'quiet': True,
-        'no_warnings': True,
-    }
+    rapidapi_key = os.environ.get("RAPIDAPI_KEY", "").strip()
+    is_youtube = ("youtube.com" in video_url.lower()) or ("youtu.be" in video_url.lower())
 
     try:
+        if is_youtube and rapidapi_key:
+            video_id = extract_youtube_id(video_url)
+            if not video_id:
+                return jsonify({"error": "Invalid YouTube URL"}), 400
+            final_file = download_youtube_via_rapidapi(video_id, job_folder, rapidapi_key)
+            return send_file(final_file, as_attachment=True, download_name="video.mp4")
+
+        ydl_opts = {
+            'format': 'bestvideo[vcodec^=avc]+bestaudio[ext=m4a]/bestvideo[ext=mp4]+bestaudio[ext=m4a]/bestvideo+bestaudio/best',
+            'outtmpl': os.path.join(job_folder, 'video.%(ext)s'),
+            'merge_output_format': 'mp4',
+            'quiet': True,
+            'no_warnings': True,
+        }
         with yt_dlp.YoutubeDL(ydl_opts) as ydl:
             ydl.download([video_url])
 
