@@ -82,6 +82,25 @@ def home():
 def logo():
     return Response(LOGO_PNG, mimetype='image/png')
 
+@app.route('/sitemap.xml')
+def sitemap():
+    xml = '''<?xml version="1.0" encoding="UTF-8"?>
+<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
+  <url>
+    <loc>https://my-downloader-tjud.onrender.com/</loc>
+    <changefreq>weekly</changefreq>
+    <priority>1.0</priority>
+  </url>
+</urlset>'''
+    return Response(xml, mimetype='application/xml')
+
+@app.route('/robots.txt')
+def robots():
+    txt = '''User-agent: *
+Allow: /
+Sitemap: https://my-downloader-tjud.onrender.com/sitemap.xml'''
+    return Response(txt, mimetype='text/plain')
+
 @app.route('/<filename>')
 def google_verify(filename):
     safe_name = os.path.basename(filename)
